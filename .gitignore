@@ -10,3 +10,4 @@ cookies.json
 *.log
 run/
 node_modules/
+.env
