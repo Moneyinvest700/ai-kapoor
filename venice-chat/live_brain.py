@@ -232,7 +232,7 @@ def dialog_signature(els):
     """UIA elements me dialog ka naksh: 2+ standard buttons, ya '?' wala text + button."""
     names, auto = [], []
     for e in els:
-        if str(e.get('role') or '') == 'Button' and str(e.get('name') or '').strip():
+        if str(e.get('role') or '') in ('Button', 'Pane', 'SplitButton') and str(e.get('name') or '').strip():
             names.append(str(e.get('name')).strip())
             auto.append(str(e.get('autoId') or ''))
     btns = [n for n in names if _norm(n).rstrip('.') in DLG_BTN_OK]
@@ -324,12 +324,15 @@ def pick_button(buttons, want):
     return None
 
 
-def find_aid(els, name):
+ROLES_CLICKABLE = ('Button', 'Pane', 'SplitButton', 'MenuItem')
+
+
+def find_aid(els, name, roles=ROLES_CLICKABLE):
     for e in els:
-        if str(e.get('role') or '') == 'Button' and _norm(e.get('name')) == _norm(name):
+        if str(e.get('role') or '') in roles and _norm(e.get('name')) == _norm(name):
             return e.get('aid')
     for e in els:
-        if str(e.get('role') or '') == 'Button' and _norm(name) in _norm(e.get('name')):
+        if str(e.get('role') or '') in roles and _norm(name) in _norm(e.get('name')):
             return e.get('aid')
     return None
 
@@ -353,8 +356,63 @@ def set_dialog_field(els, path):
     return bool(r.get('ok')), 'file name = ' + path
 
 
+def dialog_gone(hwnd, title):
+    """Dialog band hua ya nahi — usi hwnd ka UIA dobara padho."""
+    time.sleep(0.6)
+    d = dialog_probe(force_hwnd=hwnd)
+    if not d:
+        return True
+    return str(d.get('title') or '') != str(title or '')
+
+
+def focus_win(hwnd):
+    """Click se pehle window ko asli foreground banao — warna click doosri window par jata hai."""
+    try:
+        bridge('pc_window', {'op': 'focus', 'hwnd': int(hwnd), 'timeout_ms': 2000})
+        time.sleep(0.45)
+        return True
+    except Exception:
+        return False
+
+
+def press_button(hwnd, aid, name, els, d):
+    """Button ko NAAM se dabao: window focus -> pc_invoke (UIA bounds click) -> pc_uia invoke -> bounds click.
+    Har koshish ke baad ASLI check: dialog band hua ya nahi."""
+    focus_win(hwnd)
+    try:
+        r = bridge('pc_invoke', {'aid': aid})
+        if r.get('ok') and dialog_gone(hwnd, d.get('title')):
+            return True, 'pc_invoke aid (focus ke baad)'
+    except Exception:
+        pass
+    for op in ('invoke', 'press'):
+        try:
+            r = bridge('pc_uia', {'op': op, 'hwnd': int(hwnd), 'name': name, 'role': 'Button'})
+            if r.get('ok') and dialog_gone(hwnd, d.get('title')):
+                return True, 'pc_uia op=' + op
+        except Exception:
+            pass
+    el = None
+    for e in els:
+        if e.get('aid') == aid:
+            el = e
+            break
+    if el and el.get('w') and el.get('h'):
+        x = int(el['x']) + int(el['w']) // 2
+        y = int(el['y']) + int(el['h']) // 2
+        for attempt in range(2):
+            try:
+                bridge('pc_input', {'op': 'click', 'x': x, 'y': y})
+                if dialog_gone(hwnd, d.get('title')):
+                    return True, 'named control ke bounds par click (%d,%d)' % (x, y)
+            except Exception:
+                pass
+            focus_win(hwnd)
+    return False, 'button mila par dabaya nahi gaya (teen tarike fail)'
+
+
 def do_dialog(button, path=''):
-    """Dialog ka button NAAM se dabao — pc_invoke(aid), coordinates nahi."""
+    """Dialog ka button NAAM se dabao — focus, UIA, phir verify."""
     d = dialog_probe()
     if not d:
         return False, 'koi dialog khula nahi mila'
@@ -366,47 +424,220 @@ def do_dialog(button, path=''):
         okf, note = set_dialog_field(d['elements'], path)
         time.sleep(0.4)
         d = dialog_probe() or d
+        btn = pick_button(d['buttons'], button) or btn
     aid = find_aid(d['elements'], btn)
     if not aid:
         return False, 'button "%s" ka UIA aid nahi mila' % btn
-    r = bridge('pc_invoke', {'aid': aid})
-    time.sleep(0.5)
-    return bool(r.get('ok')), 'dialog "%s" -> "%s" UIA se dabaya%s' % (d['title'][:50], btn, (' [' + note + ']') if note else '')
+    okp, how = press_button(d['hwnd'], aid, btn, d['elements'], d)
+    return okp, 'dialog "%s" -> "%s" (%s)%s' % (d['title'][:50], btn, how, (' [' + note + ']') if note else '')
 
 
 def ps(script, ms=25000):
     return _text_of(bridge('pc_exec', {'lang': 'ps1', 'script': script, 'timeout_ms': ms}))
 
 
-def do_save(path):
-    """Ctrl+S, dialog aaye to UIA se path + Save button. File ka wajood baad me verify hota hai."""
-    if LAST.get('title'):
+def send_keys(keys):
+    """Keyboard — bridge ka pc_input key path chords nahi bhejta, isliye WScript.Shell SendKeys."""
+    safe = str(keys).replace("'", "''")
+    script = ("$ws = New-Object -ComObject WScript.Shell; $ws.SendKeys('%s'); Start-Sleep -Milliseconds 250; 'ok'"
+              % safe)
+    r = bridge('pc_exec', {'lang': 'ps1', 'script': script, 'timeout_ms': 20000})
+    return bool(r.get('ok'))
+
+
+def find_field(els):
+    """Save dialog ka file-name field: Pane/Edit jiska autoId 1001 ho ya naam 'File name' ho."""
+    for e in els:
+        auto = str(e.get('autoId') or '')
+        role = str(e.get('role') or '')
+        if auto == '1001' and role in ('Pane', 'Edit', 'ComboBox') and 'address' not in _norm(e.get('name')):
+            return e
+    for e in els:
+        if 'file name' in _norm(e.get('name')) and str(e.get('role') or '') in ('Edit', 'Pane', 'ComboBox'):
+            return e
+    return None
+
+
+def press_any(hwnd, aid):
+    """Named control dabao: focus -> pc_invoke. Return (ok, how)."""
+    focus_win(hwnd)
+    try:
+        r = bridge('pc_invoke', {'aid': aid})
+        time.sleep(0.8)
+        return bool(r.get('ok')), 'pc_invoke'
+    except Exception as e:
+        return False, str(e)[:40]
+
+
+def _ctrl(els, want, roles=('Button', 'Pane', 'SplitButton'), ban=('type', 'name', 'file')):
+    """Naam se clickable control: exact pehle, phir contains — par 'Save as type:' jaisa label nahi."""
+    w = _norm(want)
+    for e in els:
+        if str(e.get('role') or '') in roles and _norm(e.get('name')) == w:
+            return e
+    for e in els:
+        if str(e.get('role') or '') not in roles:
+            continue
+        nm = _norm(e.get('name'))
+        if w in nm and not any(b in nm for b in ban):
+            return e
+    return None
+
+
+def file_exists(path):
+    p = str(path).replace("'", "''")
+    out = ps("if (Test-Path -LiteralPath '%s') { 'YES' } else { 'NO' }" % p, 15000)
+    return 'YES' in out
+
+
+def _find_save_dialog():
+    """Klassik 'Save as' dialog (#32770) dhundo — title me save ho."""
+    for w in window_list():
+        if str(w.get('class') or '') != '#32770':
+            continue
+        if not w.get('visible', True):
+            continue
+        if 'save' in _norm(w.get('title')):
+            return w
+    return None
+
+
+def _save_pane(els):
+    """Save button: Pane autoId 1 jiska naam exactly 'save' ho. 'Save as type:' jaisa label kabhi nahi."""
+    for e in els:
+        if str(e.get('autoId') or '') == '1' and _norm(e.get('name')) == 'save':
+            return e
+    for e in els:
+        if _norm(e.get('name')) == 'save' and str(e.get('role') or '') in ('Button', 'Pane', 'SplitButton'):
+            return e
+    return None
+
+
+def _press_save_pane(hwnd, els):
+    """Save dabao: focus -> pc_invoke -> (agar band na hua) bounds click."""
+    sv = _save_pane(els)
+    if not sv:
+        return False, 'Save control nahi mila'
+    focus_win(hwnd)
+    try:
+        r = bridge('pc_invoke', {'aid': sv.get('aid')})
+        if r.get('ok'):
+            time.sleep(1.0)
+            return True, 'pc_invoke (autoId 1)'
+    except Exception:
+        pass
+    if sv.get('w'):
+        x = int(sv['x']) + int(sv['w']) // 2
+        y = int(sv['y']) + int(sv['h']) // 2
         try:
-            bridge('pc_window', {'op': 'focus', 'title': LAST['title'], 'timeout_ms': 1500})
+            bridge('pc_input', {'op': 'click', 'x': x, 'y': y})
+            time.sleep(1.0)
+            return True, 'bounds click (%d,%d)' % (x, y)
         except Exception:
             pass
-    d = dialog_probe()
-    if not d:
-        bridge('pc_input', {'op': 'key', 'keys': '^s'})
-        for _ in range(14):
-            time.sleep(0.35)
-            d = dialog_probe()
-            if d:
-                break
-    if not d:
-        return True, 'Ctrl+S chala, koi dialog nahi khula'
-    btn = pick_button(d['buttons'], 'save')
-    if not btn:
-        return False, 'save dialog mila par Save button nahi (buttons: %s)' % ', '.join(d['buttons'])
-    okf, fnote = set_dialog_field(d['elements'], path)
-    time.sleep(0.5)
-    d2 = dialog_probe() or d
-    aid = find_aid(d2['elements'], btn)
-    if not aid:
-        return False, 'Save button ka UIA aid nahi mila'
-    r = bridge('pc_invoke', {'aid': aid})
-    time.sleep(0.9)
-    return bool(r.get('ok')), 'save dialog: %s, phir Save UIA se dabaya' % fnote
+    return False, 'Save dabaya nahi gaya'
+
+
+def _fill_filename(dlg_hwnd, path):
+    """File name field: click -> Ctrl+A -> SendKeys poora path -> UIA se value wapas padho (confirm)."""
+    last = ''
+    for attempt in range(3):
+        els = uia_elements(dlg_hwnd, limit=140)
+        fld = find_field(els)
+        if not fld or not fld.get('w'):
+            return False, 'file name field nahi mila (try %d)' % (attempt + 1)
+        x = int(fld['x']) + int(fld['w']) // 2
+        y = int(fld['y']) + int(fld['h']) // 2
+        focus_win(dlg_hwnd)
+        bridge('pc_input', {'op': 'click', 'x': x, 'y': y})
+        time.sleep(0.35)
+        send_keys('^a')
+        time.sleep(0.25)
+        send_keys(path)
+        time.sleep(0.7)
+        fld2 = find_field(uia_elements(dlg_hwnd, limit=140))
+        last = str((fld2 or {}).get('name') or '')
+        if last.strip() == path:
+            return True, 'field confirm (UIA read-back): %s' % last
+        # doosra rasta: ^a ke baad UIA field_set
+        if fld2:
+            focus_win(dlg_hwnd)
+            bridge('pc_input', {'op': 'click', 'x': x, 'y': y})
+            time.sleep(0.3)
+            send_keys('^a')
+            bridge('pc_field_set', {'aid': fld2.get('aid'), 'text': path, 'enter': False})
+            time.sleep(0.7)
+            fld3 = find_field(uia_elements(dlg_hwnd, limit=140))
+            last = str((fld3 or {}).get('name') or '')
+            if last.strip() == path:
+                return True, 'field confirm (pc_field_set): %s' % last
+    return False, 'field me path nahi gaya (aakhri value: %r)' % last
+
+
+def do_save(path):
+    """Ctrl+S -> format chooser -> Save As (#32770) -> field confirm -> Save Pane -> file ka wajood."""
+    t_start = time.time()
+    hw = int(LAST.get('hwnd') or 0) or fg_hwnd()
+    if not hw:
+        return False, 'save: koi window nahi mili'
+    LAST['hwnd'] = hw
+    focus_win(hw)
+    if not send_keys('^s'):
+        return False, 'Ctrl+S nahi gaya'
+    notes = []
+    dlg = None
+    chooser_done = False
+    t0 = time.time()
+    while time.time() - t0 < 12:
+        time.sleep(0.6)
+        dlg = _find_save_dialog()
+        if dlg:
+            break
+        if not chooser_done:
+            c = None
+            for e in uia_elements(hw, limit=140):
+                if _norm(e.get('name')) == 'save as text file' and str(e.get('role') or '') == 'Button':
+                    c = e
+                    break
+            if c:
+                focus_win(hw)
+                r = bridge('pc_invoke', {'aid': c.get('aid')})
+                notes.append('chooser: Save as text file (%s)' % ('pc_invoke' if r.get('ok') else 'fail'))
+                chooser_done = True
+                time.sleep(1.2)
+        elif time.time() - t0 > 3 and file_exists(path):
+            return True, 'save: seedha save ho gaya (chooser nahi aaya), file maujood %.1fs' % (time.time() - t_start)
+    if not dlg:
+        if file_exists(path):
+            return True, 'save: file maujood %.1fs | %s' % (time.time() - t_start, ' | '.join(notes))
+        return False, 'save: Save As dialog nahi khula | ' + ' | '.join(notes)
+    dh = int(dlg.get('hwnd') or 0)
+    notes.append('dialog #%d' % dh)
+    okf, note = _fill_filename(dh, path)
+    notes.append(note)
+    if not okf:
+        return False, 'save: ' + ' | '.join(notes)
+    okp, how = _press_save_pane(dh, uia_elements(dh, limit=140))
+    notes.append('Save: ' + how)
+    if not okp:
+        return False, 'save: ' + ' | '.join(notes)
+    time.sleep(1.2)
+    d2 = dialog_probe()
+    if d2 and str(d2.get('hwnd') or '') != str(dh):
+        for want in ('yes', 'replace', 'ok'):
+            b = pick_button(d2['buttons'], want)
+            if b:
+                aid = find_aid(d2['elements'], b)
+                if aid:
+                    press_button(d2['hwnd'], aid, b, d2['elements'], d2)
+                    notes.append('overwrite dialog: ' + b)
+                    break
+        time.sleep(1.0)
+    for _ in range(3):
+        if file_exists(path):
+            return True, 'save: file maujood (%.1fs) %s | %s' % (time.time() - t_start, path, ' | '.join(notes))
+        time.sleep(1.0)
+    return False, 'save: file nahi bani (%s) | %s' % (path, ' | '.join(notes))
 
 
 def find_file(name):
@@ -443,7 +674,7 @@ def verify_end(task):
         problems.append('dialog khula hai: "%s" [%s]' % (d['title'][:60], ', '.join(d['buttons'])))
     tl = task.lower()
     want_text = expected_text(task)
-    files = re.findall(r'([A-Za-z0-9_\- ]{1,40}\.(?:txt|md|csv|json|log|py|html|png|jpg|pdf|docx|xlsx))', task)
+    files = re.findall(r'([A-Za-z0-9_\-]{1,40}\.(?:txt|md|csv|json|log|py|html|png|jpg|pdf|docx|xlsx))', task)
     for name in files:
         name = name.strip()
         path = find_file(name)
@@ -495,8 +726,36 @@ def do_action(a):
             return bool(r.get('ok')), 'click (%s,%s)' % (cx, cy)
         if kind == 'type':
             text = str(a.get('text') or '')
+            if LAST.get('hwnd'):
+                focus_win(LAST['hwnd'])
+            # 26 Dec: Notepad me 'likho' ka matlab hai likho — purana text pehle select karke replace karo
+            try:
+                cls = ''
+                for w in window_list():
+                    if int(w.get('hwnd') or 0) == int(LAST.get('hwnd') or 0):
+                        cls = str(w.get('class') or '')
+                        break
+                if cls.lower() == 'notepad':
+                    send_keys('^a')
+                    time.sleep(0.25)
+            except Exception:
+                pass
             r = bridge('pc_input', {'op': 'type', 'text': text})
             if r.get('ok'):
+                time.sleep(0.4)
+                # pehle 2-3 characters kabhi chhoot jate hain — UIA se check karke ek retry
+                try:
+                    blob = json.dumps(bridge('pc_uia', {'op': 'tree', 'hwnd': int(LAST.get('hwnd') or 0), 'depth': 4}))
+                except Exception:
+                    blob = ''
+                head = text[:min(12, len(text))]
+                if head and head not in blob:
+                    if LAST.get('hwnd'):
+                        focus_win(LAST['hwnd'])
+                    send_keys('^a')
+                    bridge('pc_input', {'op': 'type', 'text': text})
+                    time.sleep(0.4)
+                    return True, 'type (retry, pehla adhoora aaya): ' + text[:60]
                 return True, 'type: ' + text[:60]
             b64 = base64.b64encode(text.encode()).decode()
             bridge('pc_exec', {'lang': 'ps1', 'script': 'Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("%s")))' % b64, 'timeout_ms': 8000})
@@ -504,8 +763,8 @@ def do_action(a):
             return True, 'type (clipboard): ' + text[:60]
         if kind == 'key':
             keys = str(a.get('keys') or '')
-            r = bridge('pc_input', {'op': 'key', 'keys': keys})
-            return bool(r.get('ok')), 'key: ' + keys
+            ok = send_keys(keys)
+            return bool(ok), 'key: ' + keys
         if kind in ('close', 'close_window'):
             title = str(a.get('title') or '').strip()
             if not title:
@@ -514,6 +773,15 @@ def do_action(a):
             script = ("$m = @(Get-Process | Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle -like '*" + safe + "*' }); "
                       "if ($m.Count -eq 0) { 'NONE' } else { $m | ForEach-Object { $n = $_.MainWindowTitle; $null = $_.CloseMainWindow(); Start-Sleep -Milliseconds 400; 'CLOSED: ' + $n } }")
             out = _text_of(bridge('pc_exec', {'lang': 'ps1', 'script': script, 'timeout_ms': 30000}))
+            time.sleep(1.2)
+            dd = dialog_probe()
+            if dd:
+                okd, howd = do_dialog("Don't save")
+                time.sleep(0.8)
+                dd2 = dialog_probe()
+                if okd and not dd2:
+                    return True, 'close: %s, phir %s' % (title[:40], howd)
+                return False, 'close: dialog khula raha (%s)' % (howd if okd else howd)
             if 'CLOSED:' in out:
                 return True, 'close: ' + out.split('CLOSED:')[-1].strip()[:60]
             if 'NONE' in out:
@@ -529,7 +797,7 @@ def do_action(a):
             n = int(a.get('amount') or 3)
             key = '{PGDN}' if n >= 0 else '{PGUP}'
             for _ in range(min(5, max(1, abs(n)))):
-                bridge('pc_input', {'op': 'key', 'keys': key})
+                send_keys(key)
             return True, 'scroll %s x%d' % ('down' if n >= 0 else 'up', min(5, abs(n)))
         if kind in ('ps', 'shell'):
             script = str(a.get('text') or '')
