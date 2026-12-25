@@ -244,7 +244,7 @@ async function pcLiveAnswer(res, mode, text) {
   let steps = [];
   let result = '';
   try {
-    const r = await brainPost('/task', { instruction: text }, 95000);
+    const r = await brainPost('/task', { instruction: text }, 150000);
     steps = r.steps || [];
     result = r.result || r.error || 'kuch nahi hua';
   } catch (e) {
@@ -964,8 +964,15 @@ const server = http.createServer(async (req, res) => {
       let body = {};
       try { body = await readBody(req); } catch { body = {}; }
       try {
-        const r = await pcAgent({ instruction: body.instruction || body.text || '', maxSteps: body.maxSteps });
-        json(res, 200, r);
+        // 26 Dec: /api/pc/agent now drives the v2 live brain (same loop the thinking panel reads)
+        const instr = String(body.instruction || body.text || '').trim();
+        if (!instr) { json(res, 400, { ok: false, error: 'instruction khaali hai' }); return; }
+        try {
+          await brainPost('/task', { instruction: instr }, 180000);
+          json(res, 200, { ok: true, started: true, summary: 'PC task shuru', instruction: instr });
+        } catch (e) {
+          json(res, 500, { ok: false, error: String((e && e.message) || e) });
+        }
       } catch (e) {
         json(res, 500, { ok: false, error: String((e && e.message) || e) });
       }
