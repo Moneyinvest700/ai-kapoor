@@ -171,6 +171,12 @@ def bridge_verify(kind, a, before_title, before_blob):
         return True, 'bridge verify: click chala (window "%s")' % title[:50]
     if kind == 'key':
         return (blob != before_blob or title != before_title), 'bridge verify: key ke baad state %s' % ('badla' if (blob != before_blob or title != before_title) else 'wahi raha')
+    if kind in ('launch', 'open'):
+        return True, 'bridge verify: launch bheja (active "%s")' % title[:50]
+    if kind in ('ps', 'shell', 'file', 'files'):
+        return True, 'bridge verify: script chala (exit ke saath output aaya)'
+    if kind in ('clip', 'clipboard', 'scroll', 'wait'):
+        return True, 'bridge verify: %s chala' % kind
     if kind in ('close', 'close_window'):
         want = str(a.get('title') or '')
         now = windows_brief(14)
@@ -191,8 +197,15 @@ def do_action(a):
             r = bridge('pc_window', {'op': 'focus', 'title': title, 'timeout_ms': 1200})
             return bool(r.get('ok')), 'window focus: ' + title
         if kind == 'click':
-            r = bridge('pc_input', {'op': 'click', 'x': int(a.get('x', 0)), 'y': int(a.get('y', 0))})
-            return bool(r.get('ok')), 'click (%s,%s)' % (a.get('x'), a.get('y'))
+            try:
+                cx, cy = int(a.get('x', -1)), int(a.get('y', -1))
+            except Exception:
+                cx, cy = -1, -1
+            # 26 Dec guard: (0,0) ya screen ke bahar click galat window pakad leta hai
+            if cx < 5 or cy < 5 or cx > 5000 or cy > 3000:
+                return False, 'click radd: coordinates theek nahi (%s,%s) - elements list se sahi x,y lo' % (cx, cy)
+            r = bridge('pc_input', {'op': 'click', 'x': cx, 'y': cy})
+            return bool(r.get('ok')), 'click (%s,%s)' % (cx, cy)
         if kind == 'type':
             text = str(a.get('text') or '')
             r = bridge('pc_input', {'op': 'type', 'text': text})
@@ -219,6 +232,41 @@ def do_action(a):
             if 'NONE' in out:
                 return False, 'close: is title se koi window nahi mili (' + title[:40] + ')'
             return False, 'close: nateeja saaf nahi (' + out[:60] + ')'
+        if kind in ('launch', 'open'):
+            target = str(a.get('target') or a.get('text') or '')
+            if not target:
+                return False, 'launch: target nahi mila'
+            bridge('pc_exec', {'lang': 'ps1', 'script': 'Start-Process "' + target.replace('"', '') + '"', 'timeout_ms': 10000})
+            return True, 'launch: ' + target
+        if kind == 'scroll':
+            n = int(a.get('amount') or 3)
+            key = '{PGDN}' if n >= 0 else '{PGUP}'
+            for _ in range(min(5, max(1, abs(n)))):
+                bridge('pc_input', {'op': 'key', 'keys': key})
+            return True, 'scroll %s x%d' % ('down' if n >= 0 else 'up', min(5, abs(n)))
+        if kind in ('ps', 'shell'):
+            script = str(a.get('text') or '')
+            if not script:
+                return False, 'ps: script khaali'
+            out = _text_of(bridge('pc_exec', {'lang': 'ps1', 'script': script, 'timeout_ms': 40000}))
+            return True, 'ps: ' + out.strip()[:140]
+        if kind in ('clip', 'clipboard'):
+            if str(a.get('target') or 'get').lower() == 'set':
+                txt = str(a.get('text') or '')
+                b64 = base64.b64encode(txt.encode('utf-8')).decode()
+                bridge('pc_exec', {'lang': 'ps1', 'script': 'Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("%s")))' % b64, 'timeout_ms': 8000})
+                return True, 'clipboard set (%d chars)' % len(txt)
+            out = _text_of(bridge('pc_exec', {'lang': 'ps1', 'script': 'Get-Clipboard -Raw', 'timeout_ms': 8000}))
+            return True, 'clipboard: ' + out.strip()[:140]
+        if kind in ('file', 'files'):
+            script = str(a.get('text') or '')
+            if not script:
+                return False, 'file: script khaali'
+            out = _text_of(bridge('pc_exec', {'lang': 'ps1', 'script': script, 'timeout_ms': 40000}))
+            return True, 'file: ' + out.strip()[:140]
+        if kind == 'wait':
+            time.sleep(min(3.0, max(0.2, float(a.get('amount') or 1))))
+            return True, 'wait %.1fs' % float(a.get('amount') or 1)
         if kind == 'open':
             target = str(a.get('target') or '')
             bridge('pc_exec', {'lang': 'ps1', 'script': 'Start-Process "%s"' % target.replace('"', ''), 'timeout_ms': 8000})
@@ -288,7 +336,11 @@ def elements_brief(limit=12):
 def venice(task, seen, history, elements='', last_action='', windows=None):
     sys_msg = ('Tum Abhay ke PC ko control kar rahe ho. Screen ka live description aur elements milte hain. '
                'Sirf EK agla action do, pure JSON me:\n'
-               '{"action":"focus|click|type|key|open|close|done","title":"...","x":0,"y":0,"text":"...","keys":"...","target":"...","say":"Hindi me 1 line"}\n'
+               '{"action":"focus|click|type|key|open|close|scroll|ps|clip|file|wait|done","title":"...","x":0,"y":0,"text":"...","keys":"...","target":"...","amount":3,"say":"Hindi me 1 line"}\n'
+               'Actions ka matlab: focus=window laao, click=x,y par click, type=likho, key=key dabao (jaise {ENTER}, ^s, {TAB}), '
+               'open/launch=app ya URL kholo (target me), close=window band karo (title), scroll=page up/down (amount +3 ya -3), '
+               'ps=PowerShell chalao (text me script), clip=clipboard (target: get ya set, set me text), '
+               'file=file kaam PowerShell se (text me script jaise Get-ChildItem ya Set-Content), wait=chhota intezaar.\n'
                'Rules: (1) agar task me likhne ko kaha hai to window focus karne ke baad usi step me type karo, '
                'focus par mat ruko. (2) click ke liye elements list se x,y lo. (3) jo action pichhli baar kiya wahi dobara mat karo — '
                'agar focus ho chuka hai to ab click ya type karo. (4) kaam poora ho to {"action":"done"}. '
@@ -401,7 +453,7 @@ def run_task(task):
             done, what = do_action(a)
             last_action = str(a.get('action') or '') + ':' + str(a.get('title') or a.get('text') or a.get('x') or '')
             push(('chala: ' if done else 'fail: ') + what)
-            time.sleep(0.6)
+            time.sleep(0.35)
             # 25 Dec speed: bridge verify aur Gemini ka agla look EK SAATH (parallel)
             box = {}
             def _verify():

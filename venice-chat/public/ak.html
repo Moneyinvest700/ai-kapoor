@@ -1387,33 +1387,64 @@ mountKapoor("/* Only the added tabs, workspace and agent have new styles. */\n.m
 })();
 </script>
 
-<!-- 25 Dec: sirf live PC screen — koi badge, steps, keypad ya type box nahi -->
-<div id="pcLivePanel">
+<!-- 26 Dec: PC box (screen) + thinking stream + chat. Nothing else. -->
+<div id="pcBox">
   <img id="pcFrame" alt="PC screen">
+</div>
+<div id="think" hidden>
+  <div class="th-head"><span class="th-dot"></span> सोच रहा है…</div>
+  <div id="thList"></div>
 </div>
 <style>
 html,body{height:100%;overflow:hidden}
 .main{height:100%}
-#pcLivePanel{position:relative;flex:0 0 auto;width:100%;height:62dvh;background:#000;overflow:hidden;border-bottom:1px solid #1c1d22}
-#pcLivePanel img{display:block;width:100%;height:100%;object-fit:contain;background:#000}
-#chat{min-height:0;padding-top:14px}
+#pcBox{position:relative;flex:0 0 auto;width:100%;height:46dvh;background:#000;overflow:hidden;border-bottom:1px solid #1b1c21}
+#pcBox img{display:block;width:100%;height:100%;object-fit:contain;background:#000}
+#think{flex:0 0 auto;max-height:26dvh;overflow:auto;padding:10px 14px 12px;border-bottom:1px solid #1b1c21;background:#0d0e12;font-size:12.5px;line-height:1.55;color:#9b9aa3}
+.th-head{display:flex;align-items:center;gap:8px;color:#cfcdd4;font-weight:600;font-size:12.5px;margin-bottom:6px}
+.th-dot{width:7px;height:7px;border-radius:50%;background:#8a8a95;animation:thpulse 1.2s ease-in-out infinite}
+@keyframes thpulse{0%,100%{opacity:.35}50%{opacity:1}}
+#thList div{padding:2px 0;border-left:2px solid #24252c;padding-left:9px;margin-bottom:3px}
+#chat{min-height:0;padding-top:10px}
 .composer{padding-bottom:max(10px,env(safe-area-inset-bottom))}
-@media (max-width:640px){ #pcLivePanel{height:58dvh} }
+@media (max-width:640px){ #pcBox{height:42dvh} #think{max-height:24dvh;font-size:12px} }
 </style>
 <script>
 (function(){
   var img=document.getElementById('pcFrame');
   var chat=document.getElementById('chat');
-  var panel=document.getElementById('pcLivePanel');
-  if(img && chat && panel && chat.parentNode){ chat.parentNode.insertBefore(panel, chat); }
-  var lastSrc=0;
+  var box=document.getElementById('pcBox');
+  var think=document.getElementById('think');
+  var list=document.getElementById('thList');
+  if(img && chat && box && chat.parentNode){
+    chat.parentNode.insertBefore(box, chat);
+    if(think) chat.parentNode.insertBefore(think, chat);
+  }
+  var lastSrc=0, lastCount=-1, wasOn=false;
+  function render(steps){
+    if(!steps) return;
+    if(steps.length===lastCount) return;
+    lastCount=steps.length;
+    var rows=steps.slice(-14).map(function(x){
+      var t=String(x||'').replace(/[<>&]/g,'');
+      return '<div>'+t+'</div>';
+    }).join('');
+    list.innerHTML=rows;
+    think.scrollTop=think.scrollHeight;
+  }
   function poll(){
     fetch('/ak/api/pc/live/status',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
-      var f=(j&&j.frame)||{};
-      if(f.fresh && Date.now()-lastSrc>1200){ lastSrc=Date.now(); img.src='/ak/api/pc/live.jpg?t='+lastSrc; }
+      var f=(j&&j.frame)||{}, c=(j&&j.control)||{};
+      var on=!!c.on;
+      if(on){
+        think.hidden=false; wasOn=true; render(j.steps||[]);
+      }else{
+        if(wasOn){ think.hidden=true; list.innerHTML=''; lastCount=-1; wasOn=false; }
+      }
+      if(f.fresh && Date.now()-lastSrc>1100){ lastSrc=Date.now(); img.src='/ak/api/pc/live.jpg?t='+lastSrc; }
     }).catch(function(){});
   }
-  poll(); setInterval(poll, 1500);
+  poll(); setInterval(poll, 1200);
 })();
 </script>
 </body>
