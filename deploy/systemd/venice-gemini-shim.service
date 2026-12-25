@@ -1,0 +1,14 @@
+[Unit]
+Description=Ai Kapoor Gemini shim (OpenAI-compatible fallback for /ak chat)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=SHIM_MODEL=gemini-3.5-flash-lite
+ExecStart=/usr/bin/python3 /opt/venice-chat/gemini_shim.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

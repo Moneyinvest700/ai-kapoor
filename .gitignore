@@ -1,0 +1,12 @@
+# secrets kabhi commit nahi
+*.env
+agent-tools.env
+api_key.txt
+gemini_key.txt
+astra_key.txt
+pc_sock_token.txt
+session.json
+cookies.json
+*.log
+run/
+node_modules/

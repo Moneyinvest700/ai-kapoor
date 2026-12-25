@@ -1,0 +1,42 @@
+[Unit]
+Description=Venice Chat (chat + voice page; VPS gateway primary, PC gateway fallback)
+Documentation=https://ak.example.com/chat
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/venice-chat
+# node ka path `command -v node` se confirm kar lena
+ExecStart=/usr/bin/node /opt/venice-chat/server.mjs
+
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8901
+Environment=VENICE_KEY_FILE=/opt/venice-chat/api_key.txt
+Environment=VENICE_PRIMARY=https://ak.example.com/v1
+Environment=VENICE_FALLBACK=https://pc.example.com/veniceapi/v1
+Environment=VENICE_MODEL=venice-uncensored-1-2
+Environment=FIRST_BYTE_MS=8000
+# page ko token ke peeche rakhna ho to neeche wali line khol do (default: khula)
+# Environment=CHAT_TOKEN=koi-lamba-random-token
+
+Restart=always
+RestartSec=2
+TimeoutStopSec=10
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/venice-chat
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=venice-chat
+
+[Install]
+WantedBy=multi-user.target

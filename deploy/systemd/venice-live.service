@@ -1,0 +1,15 @@
+[Unit]
+Description=Ai Kapoor live PC frames (1 fps screen pull -> /ak live panel)
+After=network-online.target venice-chat.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/venice-chat/live_frames.py
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+[Unit]
+Description=Venice API gateway (auth + default model)
+After=network-online.target venice-web.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/venice-gateway
+ExecStart=/usr/bin/node /opt/venice-gateway/venice_api_gateway.mjs
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

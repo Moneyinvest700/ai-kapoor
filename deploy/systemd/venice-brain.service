@@ -1,0 +1,15 @@
+[Unit]
+Description=Ai Kapoor Gemini Live brain (live screen -> steps)
+After=network-online.target venice-live.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/venice-chat/live_brain.py
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
