@@ -1,0 +1,14 @@
+{
+  "name": "ai-kapoor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ai Kapoor (/ak): chat page + OpenAI-compatible gateway over the Venice web session, with a 446-mind catalogue and a PC-control agent.",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start:web": "node venice-web/src/proxy.mjs",
+    "start:gateway": "node venice-gateway/venice_api_gateway.mjs",
+    "start:chat": "node venice-chat/server.mjs",
+    "check": "node --check venice-chat/server.mjs && node --check venice-chat/agent-tools.mjs && node --check venice-chat/agent-fast.mjs && node --check venice-chat/agent-runtime.mjs && node --check venice-gateway/venice_api_gateway.mjs"
+  }
+}
