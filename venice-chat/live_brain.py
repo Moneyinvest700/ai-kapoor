@@ -374,12 +374,13 @@ def run_task(task):
             return {'ok': False, 'error': 'ek task pehle se chal rahi hai'}
         STATE.update({'on': True, 'steps': [], 'result': '', 'step': 'shuru', 'started': int(time.time() * 1000)})
     history = []
+    fails = {}
     last_action = ''
     ok = True
     try:
         push('task mili: ' + task[:80])
         bridge_init()
-        seen = asyncio.run(look('Screen par kya hai? Window title, buttons aur likha text batao.'))
+        seen = asyncio.run(look('Screen par kya hai? Window title, buttons aur likha text batao.', frames=1))
         push('Gemini eyes ready')
         push('Gemini ne dekha: ' + (seen[:150] or '(kuch nahi dikha)'))
         for step in range(MAX_STEPS):
@@ -400,14 +401,44 @@ def run_task(task):
             done, what = do_action(a)
             last_action = str(a.get('action') or '') + ':' + str(a.get('title') or a.get('text') or a.get('x') or '')
             push(('chala: ' if done else 'fail: ') + what)
-            time.sleep(0.8)
-            vok, vline = bridge_verify(a.get('action'), a, b_title, b_blob)
+            time.sleep(0.6)
+            # 25 Dec speed: bridge verify aur Gemini ka agla look EK SAATH (parallel)
+            box = {}
+            def _verify():
+                try:
+                    box['v'] = bridge_verify(a.get('action'), a, b_title, b_blob)
+                except Exception as e:
+                    box['v'] = (False, 'bridge verify fail: ' + str(e)[:60])
+            th = threading.Thread(target=_verify, daemon=True)
+            th.start()
+            t_look = time.time()
+            # 25 Dec speed: agar bridge ne khud confirm kar diya (type/close/open/key/focus)
+            # to Gemini ka naya look mehnga hai — usko skip karo, sirf tab lo jab bridge fail ho.
+            skip_look = str(a.get('action') or '').lower() in ('type', 'close', 'close_window', 'open', 'key', 'focus', 'window')
+            th.join(timeout=20)
+            vok, vline = box.get('v') or (False, 'bridge verify: nateeja nahi aaya')
             push(vline)
-            seen = asyncio.run(look('Ab screen par kya hai? Jo badla woh batao.'))
-            push('Gemini verify: ' + (seen[:140] or '(screen nahi dikha)'))
+            if skip_look and vok:
+                seen = (seen + ' | BRIDGE VERIFY: ' + vline + ' (naya screen look nahi liya, bridge se confirm hua)')[:600]
+                push('Gemini look skip (bridge verified, %.1fs bacha)' % (time.time() - t_look))
+            else:
+                seen = asyncio.run(look('Ab screen par kya hai? Jo badla woh batao.', frames=1))
+                push('Gemini verify (%.1fs): %s' % (time.time() - t_look, (seen[:140] or '(screen nahi dikha)')))
             if not vok:
                 ok = False
             history.append(what + ' -> ' + seen[:80])
+            # 25 Dec anti-loop (Ultron idea): wahi action dobara fail ho to agla prompt hint de
+            key = str(a.get('action') or '') + '|' + str(a.get('title') or a.get('text') or a.get('x') or '')
+            if vok:
+                fails.pop(key, None)
+            else:
+                fails[key] = fails.get(key, 0) + 1
+                if fails[key] >= 2:
+                    hint = ('PICHHLI BAAR YAHI ACTION (%s) FAIL HUA — wahi dobara mat karo, doosra rasta lo '
+                            '(focus/close/open/click me se koi alag).' % key[:40])
+                    history.append(hint)
+                    push('anti-loop: ' + hint[:90])
+                    fails[key] = 0
         if ok:
             result = 'हाँ भाई, हो गया — ' + (history[-1][:120] if history else 'screen dekha, koi action nahi chala')
         else:
