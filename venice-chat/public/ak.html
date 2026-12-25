@@ -1343,6 +1343,30 @@ function mountKapoor(css){
     const question=goal.value.trim();
     if(!carry&&!question){goal.focus();return}
     const model=by('nowModel').textContent.trim();
+    // 26 Dec: Agent mode = PC loop v2 (live brain). Thinking panel streams the steps.
+    if(!carry && question){
+      const pcRe=/(khol|kholo|band|bandh|close|open|type|likh|likho|click|dabao|press|screenshot|screen|window|notepad|calculator|chrome|brave|youtube|scroll|save|paste|copy|desktop|browser|खोल|बंद|लिख|दबा|क्लिक|स्क्रीन|विंडो|टैब)/i;
+      if(pcRe.test(question)){
+        discardPaused(); goal.value=''; resize();
+        const pui=response(question);
+        pui.out.textContent='ठीक भाई, PC पर कर रहा हूँ…';
+        busy(true);
+        try{
+          const pr=await fetch('/ak/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({model:model,pcForce:true,stream:true,messages:[{role:'user',content:question}]})});
+          const raw=await pr.text();
+          let say='';
+          raw.split('\n').forEach(function(line){
+            const m=/^data: (\{.*\})$/.exec(line.trim());
+            if(!m)return;
+            try{ const d=JSON.parse(m[1]); const c=d.choices&&d.choices[0]&&d.choices[0].delta&&d.choices[0].delta.content; if(c)say+=c; }catch(e){}
+          });
+          pui.out.textContent=say||'PC पर काम चल रहा है — ऊपर steps देखो।';
+        }catch(e){ pui.out.textContent='PC task fail: '+e.message; }
+        busy(false);
+        return;
+      }
+    }
     const task=carry?.task||agent.newTask({goal:question,memory,model,files}),ui=carry?.ui||response(question);
     discardPaused();goal.value='';resize();ui.out.classList.remove('ak-error');
     const controller=new AbortController(),{signal}=controller;
