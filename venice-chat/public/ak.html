@@ -14,7 +14,7 @@
   --bg:#000; --ink:#f5f5f7; --dim:#8e8e93; --dimmer:#5d5d63;
   --line:rgba(255,255,255,.085); --card:rgba(255,255,255,.045);
   --fill:rgba(255,255,255,.11);
-  --bad:#ff7a6e; --ok:#d1d1d6;
+  --bad:#8e8e93; --ok:#d1d1d6;
 }
 html,body{height:100%;margin:0}
 body{
@@ -84,7 +84,7 @@ button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 .steps .g{flex:none;width:13px;text-align:center;font-size:11px;color:var(--dimmer);padding-top:1px}
 .steps li.ok .g{color:var(--ok)}
 .steps li.bad .g{color:var(--bad)}
-.steps li.bad{color:#c9a5a1}
+.steps li.bad{color:#8e8e93}
 .steps .t{min-width:0;overflow-wrap:anywhere}
 
 /* ---------- thread ---------- */
@@ -96,7 +96,7 @@ button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 .thread:empty{display:none}
 .m{max-width:100%;font-size:15.5px;line-height:1.62;overflow-wrap:anywhere;animation:msgin .3s ease both}
 @keyframes msgin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.m.me{align-self:flex-end;max-width:84%;background:#2c2c2e;padding:10px 15px;border-radius:20px;line-height:1.45;white-space:pre-wrap}
+.m.me{align-self:flex-end;max-width:84%;background:#0a84ff;color:#fff;padding:10px 15px;border-radius:20px;line-height:1.45;white-space:pre-wrap}
 .m.ai{align-self:flex-start;max-width:92%;background:rgba(255,255,255,.045);padding:11px 15px;border-radius:20px}
 .m.ai{white-space:pre-wrap}
 .m.ai .body{white-space:normal}
