@@ -26,7 +26,7 @@ body{
   overscroll-behavior:none;
 }
 button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
-.app{display:flex;flex-direction:column;height:100dvh;height:100vh;max-width:820px;margin:0 auto}
+.app{position:fixed;inset:0;display:flex;flex-direction:column;max-width:820px;margin:0 auto}
 
 /* ---------- top bar ---------- */
 .bar{
@@ -71,14 +71,14 @@ button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 .think{
   flex:0 0 auto;width:100%;margin:0;padding:11px 13px;border-radius:14px;
   background:var(--card);border:1px solid var(--line);
-  max-height:31dvh;display:flex;flex-direction:column;
+  max-height:32dvh;display:flex;flex-direction:column;min-height:0;overflow:hidden;
   transition:opacity .4s ease,max-height .5s ease,margin .5s ease,padding .5s ease,border-color .4s;
 }
 .think.gone{opacity:0;max-height:0;margin-bottom:0;padding-top:0;padding-bottom:0;border-color:transparent;overflow:hidden}
 .think-head{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim);flex:none;padding-bottom:2px}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--dim);animation:pulse 1.3s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:.3}50%{opacity:1}}
-.steps{list-style:none;margin:6px 0 0;padding:0;overflow-y:auto;font-size:12.5px;line-height:1.5;color:var(--dim)}
+.steps{list-style:none;margin:6px 0 0;padding:0;flex:1 1 auto;min-height:0;overflow-y:auto;font-size:12.5px;line-height:1.5;color:var(--dim)}
 .steps li{display:flex;gap:8px;padding:3px 0;animation:stepin .34s cubic-bezier(.2,.7,.3,1) both}
 @keyframes stepin{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
 .steps .g{flex:none;width:13px;text-align:center;font-size:11px;color:var(--dimmer);padding-top:1px}
@@ -127,7 +127,7 @@ button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 
 /* ---------- composer ---------- */
 .composer{
-  flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;
+  flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;position:relative;z-index:2;
   padding:8px 12px calc(10px + env(safe-area-inset-bottom));
   background:#000;border-top:1px solid var(--line);
 }
